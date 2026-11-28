@@ -1,5 +1,4 @@
-import { jsPDF } from "jspdf";
-import { autoTable } from "jspdf-autotable";
+﻿import { jsPDF } from "jspdf";
 import type { PaymentRecord } from "./payments-api";
 
 const money = new Intl.NumberFormat("en-LK", {
@@ -16,66 +15,89 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
     throw new Error("Missing paid order details.");
   }
 
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
-  const right = doc.internal.pageSize.getWidth() - 48;
-  const red = "#a6141f";
-  const ink = "#1e293b";
-  const muted = "#546070";
+  const width = 80;
+  const margin = 4;
+  const right = width - margin;
+  const contentWidth = right - margin;
+  const lineHeight = 4.2;
+  const fieldLabelWidth = 21;
+  const fields = [
+    ["Order", payment.orderNumber],
+    ["Order date", payment.orderDate?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? ""],
+    ["Issued", issuedFormat.format(new Date())],
+    ["Customer", payment.customerName?.trim() || "Walk-in customer"],
+    ["Vehicle", [vehicleType, payment.vehicleNumber?.trim()].filter(Boolean).join(" / ")],
+    ["Payment", method],
+  ].filter(([, value]) => value);
+  const items = [
+    ...payment.packages.map(item => item.packageName),
+    ...payment.services.map(item => item.serviceName),
+  ];
+  const totals = [
+    ["Subtotal", `LKR ${money.format(payment.subTotalAmount)}`],
+    ...(payment.discount > 0 ? [["Discount", `- LKR ${money.format(payment.discount)}`]] : []),
+    ["Total paid", `LKR ${money.format(payment.discountedTotalAmount)}`],
+  ];
 
-  function text(value: string, x: number, y: number, size: number, color = ink, bold = false) {
-    doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size).setTextColor(color);
-    doc.text(value, x, y);
-  }
+  const measure = new jsPDF({ unit: "mm" });
+  measure.setFont("helvetica", "normal").setFontSize(9);
+  const fieldLines = fields.map(([label, value]) => ({
+    label,
+    lines: measure.splitTextToSize(value, contentWidth - fieldLabelWidth) as string[],
+  }));
+  const itemLines = items.map(item => measure.splitTextToSize(item, contentWidth) as string[]);
+  const contentLines = [...fieldLines.map(field => field.lines), ...itemLines]
+    .reduce((sum, lines) => sum + lines.length, 0);
+  const height = Math.max(width, Math.ceil(42 + (contentLines + totals.length) * lineHeight));
+  const doc = new jsPDF({ unit: "mm", format: [width, height] });
 
-  function field(title: string, value: string, x: number, y: number) {
-    text(title, x, y, 9, muted, true);
-    doc.setFont("helvetica", "bold").setFontSize(12).setTextColor(ink);
-    const lines: string[] = doc.splitTextToSize(value, 224);
-    doc.text(lines, x, y + 18);
-    return y + 18 + lines.length * 14;
+  function font(size: number, bold = false) {
+    doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
   }
 
   doc.setProperties({ title: "KVK Arena Car Wash Payment Receipt" });
-  doc.setFillColor(red).rect(48, 85, 32, 4, "F");
-  text("KVK ARENA / CAR WASH", 48, 112, 12, red, true);
-  text("Payment receipt", 48, 150, 29, ink, true);
-  doc.setFillColor("#e3f2e8").rect(right - 69, 131, 69, 24, "F");
-  text("PAID", right - 48, 147, 10, "#1c5733", true);
-  doc.setDrawColor("#d9dee5").line(48, 174, right, 174);
+  font(12, true);
+  doc.text("KVK ARENA CAR WASH", width / 2, 8, { align: "center" });
+  font(9, true);
+  doc.text("PAYMENT RECEIPT - PAID", width / 2, 13, { align: "center" });
 
-  const referenceEnd = field("ORDER NUMBER", payment.orderNumber, 48, 204);
-  field("ISSUED", issuedFormat.format(new Date()), 315, 204);
-  const customerEnd = field("CUSTOMER", payment.customerName?.trim() || "Walk-in customer", 48, referenceEnd + 20);
-  const methodEnd = field("PAYMENT METHOD", method, 315, referenceEnd + 20);
-  const detailsY = Math.max(customerEnd, methodEnd) + 20;
-  const vehicle = [vehicleType, payment.vehicleNumber?.trim()].filter(Boolean).join(" / ");
-  const vehicleEnd = field("VEHICLE", vehicle, 48, detailsY);
-  const orderDate = payment.orderDate?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  const dateEnd = orderDate ? field("ORDER DATE", orderDate, 315, detailsY) : detailsY;
+  let y = 17;
+  function separator() {
+    doc.setLineWidth(0.2).line(margin, y, right, y);
+    y += 4.5;
+  }
 
-  const items = [
-    ...payment.packages.map(item => [item.packageName, "Package"]),
-    ...payment.services.map(item => [item.serviceName, "Service"]),
-  ];
-  autoTable(doc, {
-    startY: Math.max(vehicleEnd, dateEnd) + 24,
-    margin: { left: 48, right: 48, bottom: 65 },
-    head: [["Description", "Type"]],
-    body: items,
-    foot: [
-      ["Subtotal", { content: `LKR ${money.format(payment.subTotalAmount)}`, styles: { halign: "right" } }],
-      ...(payment.discount > 0 ? [["Discount", { content: `- LKR ${money.format(payment.discount)}`, styles: { halign: "right" as const } }]] : []),
-      ["Total paid", { content: `LKR ${money.format(payment.discountedTotalAmount)}`, styles: { halign: "right" } }],
-    ],
-    showFoot: "lastPage",
-    theme: "plain",
-    rowPageBreak: "avoid",
-    styles: { fontSize: 10, cellPadding: 9, textColor: ink },
-    headStyles: { fillColor: "#eff1f3", fontStyle: "bold" },
-    bodyStyles: { lineColor: "#d9dee5", lineWidth: { bottom: 0.5 } },
-    footStyles: { fillColor: "#faeeee", textColor: red, fontStyle: "bold", fontSize: 12 },
+  separator();
+  for (const { label, lines } of fieldLines) {
+    font(9, true);
+    doc.text(label, margin, y);
+    font(9);
+    lines.forEach((line, index) => doc.text(line, margin + fieldLabelWidth, y + index * lineHeight));
+    y += lines.length * lineHeight;
+  }
+
+  y += 1;
+  separator();
+  font(9, true);
+  doc.text("PACKAGES & SERVICES", margin, y);
+  y += lineHeight;
+  font(9);
+  for (const lines of itemLines) {
+    for (const line of lines) {
+      doc.text(line, margin, y);
+      y += lineHeight;
+    }
+  }
+
+  y += 1;
+  separator();
+  totals.forEach(([label, value], index) => {
+    const isTotal = index === totals.length - 1;
+    font(isTotal ? 11 : 9, isTotal);
+    doc.text(label, margin, y);
+    doc.text(value, right, y, { align: "right" });
+    y += lineHeight;
   });
 
-  text("Please keep this receipt for your records.", 48, doc.internal.pageSize.getHeight() - 36, 10, muted);
   return { doc, filename: `carwash-receipt-${payment.orderNumber}.pdf` };
 }
