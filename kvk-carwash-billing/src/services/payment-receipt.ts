@@ -60,8 +60,18 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
   }));
   const contentLines = [...fieldLines.map(field => field.lines), ...itemLines.map(item => item.lines)]
     .reduce((sum, lines) => sum + lines.length, 0);
-  const height = Math.max(width, Math.ceil(42 + (contentLines + totals.length) * lineHeight));
-  const doc = new jsPDF({ unit: "mm", format: [width, height] });
+  const separatorAdvance = 4.5;
+  const firstSeparatorY = 17;
+  const sectionGap = 1;
+  const bottomMargin = 3;
+  const lastBaseline = firstSeparatorY + 3 * separatorAdvance + 2 * sectionGap
+    + (contentLines + totals.length) * lineHeight;
+  const height = Math.ceil(lastBaseline + bottomMargin);
+  const doc = new jsPDF({
+    unit: "mm",
+    format: [width, height],
+    orientation: height < width ? "landscape" : "portrait",
+  });
 
   function font(size: number, bold = false) {
     doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
@@ -73,10 +83,10 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
   font(9, true);
   doc.text("PAYMENT RECEIPT - PAID", width / 2, 13, { align: "center" });
 
-  let y = 17;
+  let y = firstSeparatorY;
   function separator() {
     doc.setLineWidth(0.2).line(margin, y, right, y);
-    y += 4.5;
+    y += separatorAdvance;
   }
 
   separator();
@@ -88,7 +98,7 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
     y += lines.length * lineHeight;
   }
 
-  y += 1;
+  y += sectionGap;
   separator();
   font(9, true);
   doc.text("Package / Service", margin, y);
@@ -103,7 +113,7 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
     }
   }
 
-  y += 1;
+  y += sectionGap;
   separator();
   totals.forEach(([label, value], index) => {
     const isTotal = index === totals.length - 1;
