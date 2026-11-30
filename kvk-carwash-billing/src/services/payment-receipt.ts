@@ -30,8 +30,8 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
     ["Payment", method],
   ].filter(([, value]) => value);
   const items = [
-    ...payment.packages.map(item => item.packageName),
-    ...payment.services.map(item => item.serviceName),
+    ...payment.packages.map(item => ({ name: item.packageName, price: item.packagePrice })),
+    ...payment.services.map(item => ({ name: item.serviceName, price: item.servicePrice })),
   ];
   const totals = [
     ["Subtotal", `LKR ${money.format(payment.subTotalAmount)}`],
@@ -45,8 +45,20 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
     label,
     lines: measure.splitTextToSize(value, contentWidth - fieldLabelWidth) as string[],
   }));
-  const itemLines = items.map(item => measure.splitTextToSize(item, contentWidth) as string[]);
-  const contentLines = [...fieldLines.map(field => field.lines), ...itemLines]
+  const amountHeading = "Amount (LKR)";
+  const pricedItems = items.map(({ name, price }) => ({
+    name,
+    amount: Number.isFinite(price) ? money.format(price) : "-",
+  }));
+  const amountWidths = pricedItems.map(({ amount }) => measure.getTextWidth(amount));
+  measure.setFont("helvetica", "bold");
+  const amountWidth = Math.max(measure.getTextWidth(amountHeading), ...amountWidths);
+  measure.setFont("helvetica", "normal");
+  const itemLines = pricedItems.map(({ name, amount }) => ({
+    lines: measure.splitTextToSize(name, contentWidth - amountWidth - 3) as string[],
+    amount,
+  }));
+  const contentLines = [...fieldLines.map(field => field.lines), ...itemLines.map(item => item.lines)]
     .reduce((sum, lines) => sum + lines.length, 0);
   const height = Math.max(width, Math.ceil(42 + (contentLines + totals.length) * lineHeight));
   const doc = new jsPDF({ unit: "mm", format: [width, height] });
@@ -79,10 +91,12 @@ export function createPaymentReceipt(payment: PaymentRecord, method: string, veh
   y += 1;
   separator();
   font(9, true);
-  doc.text("PACKAGES & SERVICES", margin, y);
+  doc.text("Package / Service", margin, y);
+  doc.text(amountHeading, right, y, { align: "right" });
   y += lineHeight;
   font(9);
-  for (const lines of itemLines) {
+  for (const { lines, amount } of itemLines) {
+    doc.text(amount, right, y, { align: "right" });
     for (const line of lines) {
       doc.text(line, margin, y);
       y += lineHeight;
